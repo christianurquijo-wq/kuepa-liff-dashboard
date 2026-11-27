@@ -78,17 +78,17 @@ iq_tipos = st.Page("pages/iq/6_Tipos_de_Recurso.py", title="Tipos de recurso", u
 # (GitHub Actions + n8n) y análisis de ejecuciones. Requiere login con Google
 # (utils/ops_auth.py); el resto del dashboard sigue público. Ver
 # GUIA_PANEL_OPERACIONES.md.
-# oct-2026: Manual de automatizaciones -- consulta pública (ejecutar pide login),
-# junto al Inicio. Ver docstring de pages/ops/0_Manual.py.
-ops_manual = st.Page("pages/ops/0_Manual.py", title="Manual de automatizaciones", url_path="manual", icon=":material/menu_book:")
+# oct-2026: Manual de automatizaciones -- consulta pública (ejecutar pide login). Ver pages/ops/0_Manual.py.
+# nov-2026: pasa a ser el PRIMERO de ⚙️ Operaciones (junto al Panel) con la Guía paso a paso para el equipo
+# (utils/ops_guia.py, también en PDF) y absorbe «Errores frecuentes» como su pestaña «Errores explicados».
+ops_manual = st.Page("pages/ops/0_Manual.py", title="Manual y guía", url_path="manual", icon=":material/menu_book:")
 ops_panel = st.Page("pages/ops/1_Panel.py", title="Panel de control", url_path="ops-panel", icon=":material/play_circle:")
 ops_analisis = st.Page("pages/ops/2_Analisis.py", title="Análisis de ejecuciones", url_path="ops-analisis", icon=":material/analytics:")
 # oct-2026: horas de trabajo manual ahorradas por las automatizaciones. PÚBLICA (solo horas por
 # automatización/proyecto, sin datos personales). Reglas en utils/ops_ahorro.py.
 ops_ahorro = st.Page("pages/ops/3_Ahorro.py", title="Ahorro de tiempo", url_path="ops-ahorro", icon=":material/timer:")
-# oct-2026: catálogo de errores en lenguaje práctico (público, sin datos). Mismo contenido que la
-# pestaña «Si algo falla» del Manual y que los avisos explicados del Panel (utils/ops_errores.py).
-ops_errores = st.Page("pages/ops/4_Errores.py", title="Errores frecuentes", url_path="ops-errores", icon=":material/help:")
+# nov-2026: «Errores frecuentes» (pages/ops/4_Errores.py) salió del menú: su contenido es la pestaña «Errores
+# explicados» del Manual. El archivo se conserva por si se quiere volver a mostrar como página aparte.
 
 # oct-2026: EFE General -- migración de «Dash General EFE2» (n8n), que ya no cargaba.
 # nov-2026: público (indicadores agregados). Solo Consulta (datos personales) y los botones de
@@ -103,13 +103,13 @@ efe_kpis = st.Page("pages/efe/6_KPIs_Historicos.py", title="KPIs históricos", u
 efe_consulta = st.Page("pages/efe/7_Consulta.py", title="Consulta", url_path="efe-consulta", icon=":material/person_search:")
 
 PROYECTOS = {
-    "🏠 General": [inicio, ops_manual],
+    "🏠 General": [inicio],
     "📈 EFE General": [efe_overview, efe_tendencias, efe_satisfaccion, efe_caracterizacion, efe_empleabilidad,
                     efe_kpis, efe_consulta],
     "🎓 LIFF Data": [liff_data, liff_empleabilidad],
     "🌎 Ecolombia": [eco_overview, eco_academico, eco_seleccion, eco_empleabilidad, eco_satisfaccion],
     "📶 IQ": [iq_analisis, iq_detalle, iq_tipos, iq_recencia],
-    "⚙️ Operaciones": [ops_panel, ops_analisis, ops_ahorro, ops_errores],
+    "⚙️ Operaciones": [ops_manual, ops_panel, ops_analisis, ops_ahorro],
 }
 
 # oct-2026: menú con más vida -- logo, íconos por página, secciones con emoji y estilo propio

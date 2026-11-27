@@ -1,5 +1,9 @@
 """
-Manual de automatizaciones (oct-2026).
+Manual de automatizaciones (oct-2026; nov-2026: va primero en ⚙️ Operaciones, con la Guía paso a paso y los
+errores explicados — antes «Errores frecuentes» era una página aparte).
+
+Pestañas: 📖 Guía paso a paso (utils/ops_guia.py, para personas sin conocimientos técnicos; también en PDF) ·
+📋 Fichas · 🗺️ Flujo por proyecto · 🧰 Errores explicados.
 
 Página de consulta para cualquier persona que entre al dashboard: busca por
 proyecto, palabra o estado, lee para qué sirve cada automatización, de dónde
@@ -24,6 +28,7 @@ import streamlit as st
 from utils.ops_auth import es_admin, sesion_opcional
 from utils.ops_data import TZ, leer_catalogo, leer_log, refrescar
 from utils.ops_errores import mostrar, mostrar_pendiente, render_catalogo
+from utils.ops_guia_ui import render_guia
 from utils.ops_manual import (ORDEN_SEMAFORO, SEMAFORO, buscar, diagrama_dot, estados,
                               normalizar, partes)
 from utils.ops_metrics import preparar
@@ -41,17 +46,19 @@ if col_b.button("↻ Actualizar", use_container_width=True):
     refrescar()
     st.rerun()
 mostrar_pendiente(correo or "")  # error del último clic en «Ejecutar», explicado
-st.caption("Qué hace cada automatización, cuándo usarla, de dónde lee y dónde escribe, y qué hacer si falla. "
-           "Busca por proyecto, por palabra o por estado.")
+st.caption("Empieza por la **Guía paso a paso**. En **Fichas** está cada automatización (para qué sirve, de dónde "
+           "lee y dónde escribe) y en **Errores explicados**, qué significa cada mensaje.")
 
 try:
     catalogo = normalizar(leer_catalogo())
     log = preparar(leer_log(), catalogo)
-except Exception as exc:  # noqa: BLE001 -- sin Sheet no hay manual, pero no se cae la app
-    st.error(f"No se pudo leer el catálogo de automatizaciones: {exc}")
+except Exception as exc:  # noqa: BLE001 -- sin Sheet no hay fichas, pero la Guía sigue disponible
+    st.warning(f"No se pudo leer el catálogo de automatizaciones ({exc}). La Guía paso a paso sí está disponible.")
+    render_guia()
     st.stop()
 if catalogo.empty:
-    st.info("El catálogo está vacío.")
+    st.info("El catálogo está vacío. La Guía paso a paso sí está disponible.")
+    render_guia()
     st.stop()
 
 ahora = pd.Timestamp(datetime.now(TZ))
@@ -89,19 +96,6 @@ kpi_row([
 ])
 st.write("")
 
-# ------------------------------------------------------------------ filtros
-f1, f2, f3 = st.columns([2.2, 1.6, 1.6])
-texto = f1.text_input("Buscar", placeholder="ej. satisfacción, JAE, BigQuery, certificados…")
-proyectos = f2.multiselect("Proyecto", list(dict.fromkeys(datos["proyecto"])), placeholder="Todos")
-opciones_sem = {k: f"{SEMAFORO[k][0]} {SEMAFORO[k][1]}" for k in ORDEN_SEMAFORO}
-sems = f3.multiselect("Estado", list(opciones_sem), format_func=opciones_sem.get, placeholder="Todos")
-
-vista = buscar(datos, texto)
-if proyectos:
-    vista = vista[vista["proyecto"].isin(proyectos)]
-if sems:
-    vista = vista[vista["semaforo"].isin(sems)]
-vista = vista.assign(_orden=vista["semaforo"].map({k: i for i, k in enumerate(ORDEN_SEMAFORO)}))
 
 
 def _lista(texto_campo: str) -> str:
@@ -154,10 +148,25 @@ def ficha(r: pd.Series) -> None:
             mostrar(str(r["ultimo_error"]), f"Manual · {r['nombre']}", correo or "", compacto=True)
 
 
-tab_fichas, tab_flujo, tab_fallas, tab_ayuda = st.tabs(
-    ["📋 Fichas", "🗺️ Flujo por proyecto", "🛠️ Si algo falla", "❓ Cómo usar este manual"])
+tab_guia, tab_fichas, tab_flujo, tab_fallas = st.tabs(
+    ["📖 Guía paso a paso", "📋 Fichas", "🗺️ Flujo por proyecto", "🧰 Errores explicados"])
+
+with tab_guia:
+    render_guia()
 
 with tab_fichas:
+    f1, f2, f3 = st.columns([2.2, 1.6, 1.6])
+    texto = f1.text_input("Buscar", placeholder="ej. satisfacción, JAE, BigQuery, certificados…")
+    proyectos = f2.multiselect("Proyecto", list(dict.fromkeys(datos["proyecto"])), placeholder="Todos")
+    opciones_sem = {k: f"{SEMAFORO[k][0]} {SEMAFORO[k][1]}" for k in ORDEN_SEMAFORO}
+    sems = f3.multiselect("Estado", list(opciones_sem), format_func=opciones_sem.get, placeholder="Todos")
+
+    vista = buscar(datos, texto)
+    if proyectos:
+        vista = vista[vista["proyecto"].isin(proyectos)]
+    if sems:
+        vista = vista[vista["semaforo"].isin(sems)]
+    vista = vista.assign(_orden=vista["semaforo"].map({k: i for i, k in enumerate(ORDEN_SEMAFORO)}))
     if vista.empty:
         st.info("No hay automatizaciones que coincidan con la búsqueda.")
     for proyecto in dict.fromkeys(vista["proyecto"]):
@@ -167,30 +176,9 @@ with tab_fichas:
         for _, fila in grupo.iterrows():
             ficha(fila)
 
-with tab_flujo:
-    st.caption("Cómo se conectan las fuentes (Sheets, Drive), las automatizaciones y los destinos "
-               "(BigQuery, tableros, correos). El borde de cada automatización indica su estado: "
-               "🔴 requiere atención · 🟠 sin datos · 🟢 al día · 🔵 manual · ⚪ pendiente.")
-    opciones = list(dict.fromkeys(vista["proyecto"]))
-    if not opciones:
-        st.info("No hay automatizaciones que coincidan con los filtros.")
-    else:
-        proyecto = st.selectbox("Proyecto", opciones, key="man_flujo_proyecto")
-        sub = vista[vista["proyecto"].eq(proyecto)]
-        if sub[["entrada", "salida"]].eq("").all(axis=None):
-            st.info("Este proyecto aún no tiene completadas las columnas entrada / salida en el CATALOGO.")
-        else:
-            st.graphviz_chart(diagrama_dot(sub), use_container_width=True)
-
-with tab_fallas:
-    st.caption("Qué significa cada mensaje de error y qué puedes hacer. Es el mismo catálogo de "
-               "Operaciones › Errores frecuentes.")
-    render_catalogo("man")
-    st.page_link("pages/ops/2_Analisis.py", label="Ver fallos recientes en Análisis de ejecuciones", icon="📈")
-
-with tab_ayuda:
-    st.markdown(
-        """
+    with st.expander("❓ Cómo usar las fichas"):
+        st.markdown(
+            """
 **1. Encuentra la automatización.** Escribe una palabra (proyecto, tema, nombre del Sheet o tabla)
 o filtra por proyecto y estado. Cada ficha explica para qué sirve, cuándo usarla, qué lee y dónde
 deja el resultado.
@@ -211,4 +199,26 @@ el Panel de control.
 *salida* separa cada elemento con «;» y empieza con su tipo (Sheet:, BigQuery:, Drive:, Correo:,
 Dashboard:) para que aparezca bien en el diagrama. Los cambios se ven en máximo 5 minutos o con ↻ Actualizar.
 """
-    )
+        )
+
+with tab_flujo:
+    st.caption("Cómo se conectan las fuentes (Sheets, Drive), las automatizaciones y los destinos "
+               "(BigQuery, tableros, correos). El borde de cada automatización indica su estado: "
+               "🔴 requiere atención · 🟠 sin datos · 🟢 al día · 🔵 manual · ⚪ pendiente.")
+    opciones = list(dict.fromkeys(datos["proyecto"]))
+    if not opciones:
+        st.info("No hay automatizaciones que coincidan con los filtros.")
+    else:
+        proyecto = st.selectbox("Proyecto", opciones, key="man_flujo_proyecto")
+        sub = datos[datos["proyecto"].eq(proyecto)]
+        if sub[["entrada", "salida"]].eq("").all(axis=None):
+            st.info("Este proyecto aún no tiene completadas las columnas entrada / salida en el CATALOGO.")
+        else:
+            st.graphviz_chart(diagrama_dot(sub), use_container_width=True)
+
+with tab_fallas:
+    st.caption("Qué significa cada mensaje de error y qué puedes hacer. En el Panel, los errores ya aparecen "
+               "explicados así, con el botón para reportarlos.")
+    render_catalogo("man")
+    st.page_link("pages/ops/2_Analisis.py", label="Ver fallos recientes en Análisis de ejecuciones", icon="📈")
+

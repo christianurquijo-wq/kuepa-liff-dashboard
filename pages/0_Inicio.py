@@ -97,9 +97,11 @@ with st.container(border=True):
     c1, c2, c3 = st.columns([3, 1.3, 1.3], vertical_alignment="center")
     with c1:
         cabecera("📘", "¿Necesitas ayuda?", "#8C8C8C")
-        st.caption("Qué hace cada automatización y qué significa cada mensaje de error, en lenguaje práctico.")
+        st.caption("Guía paso a paso para todo el equipo: qué hace cada automatización, cómo leer el Panel y "
+                   "qué hacer si algo falla.")
     with c2:
-        st.page_link("pages/ops/0_Manual.py", label="Manual", icon=":material/menu_book:", use_container_width=True)
+        st.page_link("pages/ops/1_Panel.py", label="Panel de control", icon=":material/play_circle:",
+                     use_container_width=True)
     with c3:
-        st.page_link("pages/ops/4_Errores.py", label="Errores frecuentes", icon=":material/help:",
+        st.page_link("pages/ops/0_Manual.py", label="Manual y guía", icon=":material/menu_book:",
                      use_container_width=True)
