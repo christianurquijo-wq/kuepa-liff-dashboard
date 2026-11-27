@@ -21,6 +21,8 @@ LOGO = Path(__file__).resolve().parent.parent / "assets" / "logo-Kuepa.png"
 OTROS_TABLEROS = [
     {"nombre": "Socios Talento Capital 3.0", "url": "https://dash-general-stc.streamlit.app/",
      "descripcion": "Seguimiento general, formación, certificados y empleabilidad de STC 3.0.", "icono": "🤝"},
+    {"nombre": "Talento Capital Formación 10", "url": "https://talento-capital-f10.streamlit.app/",
+     "descripcion": "Asistencia, progreso y estado de formación de TCF-10 (vista Atenea y vista interna).", "icono": "🎓"},
 ]
 
 _CSS = """
