@@ -54,6 +54,12 @@ def _leer_via_csv_export(sheet_id: str, gid: str) -> pd.DataFrame:
 
 
 def _cargar_hoja_o_demo(prefijo: str, archivo_demo: str) -> tuple[pd.DataFrame, bool]:
+    # dic-2026: primero BigQuery en vivo (queries/iq/vivo/{usuarios,lecciones}.sql, refresco diario). Si no está
+    # configurado o falla, sigue igual que antes: pestaña del Sheet o datos de demostración.
+    from utils import iq_vivo
+    vivo = iq_vivo.tabla_iq(prefijo)
+    if vivo is not None:
+        return vivo, False
     cfg = _config_iq()
     sheet_id = cfg.get(f"{prefijo}_sheet_id")
     gid = cfg.get(f"{prefijo}_gid")
@@ -143,3 +149,5 @@ def load_iq_lecciones() -> tuple[pd.DataFrame, bool]:
 def iq_limpiar_cache() -> None:
     load_iq_usuarios.clear()
     load_iq_lecciones.clear()
+    from utils import iq_vivo
+    iq_vivo.limpiar_cache()  # el botón «Actualizar datos» vuelve a consultar BigQuery

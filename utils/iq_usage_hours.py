@@ -86,9 +86,23 @@ PERIOD_COLS = {
 # ---------------------------------------------------------------------------
 # A) Lectura legacy (Detalle de consumo) -- sin cambios de comportamiento
 # ---------------------------------------------------------------------------
+def firma_archivo(path: Path) -> tuple:
+    """(tamaño, fecha de modificación) del archivo: forma parte de la llave del caché.
+
+    nov-2026: antes el caché (@st.cache_data, 1 h) solo dependía del nombre del archivo, así que al subir CSV
+    nuevos Streamlit Cloud seguía mostrando los viejos hasta que expiraba el caché o se reiniciaba la app. Con la
+    firma en la llave, un CSV nuevo se lee en la siguiente carga de la página.
+    """
+    try:
+        st_ = path.stat()
+        return (st_.st_size, st_.st_mtime_ns)
+    except OSError:
+        return (0, 0)
+
+
 @st.cache_data(ttl=3600)
-def _leer_csv(nombre: str) -> pd.DataFrame:
-    path = DATA_DIR / nombre
+def _csv_cacheado(ruta: str, firma: tuple) -> pd.DataFrame:  # firma: solo invalida el caché
+    path = Path(ruta)
     if not path.exists():
         return pd.DataFrame()
     df = pd.read_csv(path)
@@ -97,42 +111,43 @@ def _leer_csv(nombre: str) -> pd.DataFrame:
     return df
 
 
-@st.cache_data(ttl=3600)
+def _leer_csv(nombre: str, carpeta: Path = DATA_DIR) -> pd.DataFrame:
+    path = carpeta / nombre
+    df = _csv_cacheado(str(path), firma_archivo(path)).copy()
+    if carpeta == DATA_DIR:  # dic-2026: los años sin cerrar salen en vivo de BigQuery (utils/iq_vivo.py)
+        from utils import iq_vivo
+        df = iq_vivo.combinar_uso(nombre, df)
+    return df
+
+
 def load_mensual_alianza() -> pd.DataFrame:
     return _leer_csv("mensual_alianza.csv")
 
 
-@st.cache_data(ttl=3600)
 def load_mensual_alianza_rol() -> pd.DataFrame:
     return _leer_csv("mensual_alianza_rol.csv")
 
 
-@st.cache_data(ttl=3600)
 def load_mensual_alianza_grado() -> pd.DataFrame:
     return _leer_csv("mensual_alianza_grado.csv")
 
 
-@st.cache_data(ttl=3600)
 def load_mensual_alianza_region() -> pd.DataFrame:
     return _leer_csv("mensual_alianza_region.csv")
 
 
-@st.cache_data(ttl=3600)
 def load_mensual_alianza_app() -> pd.DataFrame:
     return _leer_csv("mensual_alianza_app.csv")
 
 
-@st.cache_data(ttl=3600)
 def load_cobertura_ventanas() -> pd.DataFrame:
     return _leer_csv("cobertura_ventanas.csv")
 
 
-@st.cache_data(ttl=3600)
 def load_cobertura_huecos() -> pd.DataFrame:
     return _leer_csv("cobertura_huecos_confirmados.csv")
 
 
-@st.cache_data(ttl=3600)
 def load_regiones_educativas_coords() -> pd.DataFrame:
     """Coordenadas por Regional Educativa (MINERD) -- OJO: esto NO son las
     32 provincias oficiales de RD, son las ~18 sedes de las Regionales
@@ -162,12 +177,10 @@ def usage_hours_actualizado_al() -> str:
 # ---------------------------------------------------------------------------
 # B) Lectura multi-grano (Análisis dinámico)
 # ---------------------------------------------------------------------------
-@st.cache_data(ttl=3600)
 def load_detalle(grano: str) -> pd.DataFrame:
     return _leer_csv(f"detalle_{grano}.csv")
 
 
-@st.cache_data(ttl=3600)
 def load_totales(grano: str) -> pd.DataFrame:
     return _leer_csv(f"totales_{grano}.csv")
 
@@ -201,7 +214,6 @@ def etiquetar(df: pd.DataFrame, grano: str) -> pd.DataFrame:
     return df.sort_values("_orden").reset_index(drop=True)
 
 
-@st.cache_data(ttl=3600)
 def alianzas_disponibles() -> list:
     tot = load_totales("mensual")
     if tot.empty:
@@ -210,7 +222,6 @@ def alianzas_disponibles() -> list:
     return [p for p in ORDEN_PROGRAMA if p in presentes]
 
 
-@st.cache_data(ttl=3600)
 def valores_dimension(dim: str) -> list:
     """dim en {'Rol', 'Grado', 'region_norm'} -- valores encontrados en el
     detalle mensual (son los mismos en cualquier grano, es la misma data
@@ -343,7 +354,6 @@ def huecos_en_rango(fecha_inicio, fecha_fin) -> pd.DataFrame:
 # C) Facturado (Excel "Usuarios activos LMS - Proyectos Inicia.xlsx") --
 #    Análisis dinámico, sección "Real vs. facturado"
 # ---------------------------------------------------------------------------
-@st.cache_data(ttl=3600)
 def load_facturado() -> pd.DataFrame:
     """Datos ESTÁTICOS de usuarios/horas facturados, extraídos a mano
     (oct-2026) de la hoja 'Global' del Excel de Christian ("Usuarios
@@ -363,10 +373,7 @@ def load_facturado() -> pd.DataFrame:
     No hay conexión en vivo a este Excel (es un archivo que Christian
     mantiene a mano) -- actualizar estos números es repetir la extracción
     manual, igual que con active_usage_hours (ver clase A arriba)."""
-    path = FACTURADO_DIR / "facturado_mensual.csv"
-    if not path.exists():
-        return pd.DataFrame()
-    return pd.read_csv(path)
+    return _leer_csv("facturado_mensual.csv", FACTURADO_DIR)
 
 
 def serie_facturado(grano: str, alianzas: list) -> pd.DataFrame:

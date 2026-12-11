@@ -53,12 +53,27 @@ SIN_CENTRO = "Sin centro identificado"
 
 
 # ---------------------------------------------------------------- carga ----
-@st.cache_data(ttl=3600, show_spinner="Cargando tipos de recurso...")
+def _firma(p: Path) -> tuple:
+    """Tamaño + fecha del CSV en la llave del caché: al subir agregados nuevos se leen sin reiniciar la app."""
+    try:
+        return (p.stat().st_size, p.stat().st_mtime_ns)
+    except OSError:
+        return (0, 0)
+
+
 def load_cubo() -> pd.DataFrame:
     p = DATA_DIR / "recursos_cubo.csv"
-    if not p.exists():
-        return pd.DataFrame()
-    df = pd.read_csv(p)
+    from utils import iq_vivo  # dic-2026: el periodo académico en curso sale en vivo de BigQuery
+    return _cubo(_firma(p), iq_vivo.llave_dia()).copy()
+
+
+@st.cache_data(ttl=3600, show_spinner="Cargando tipos de recurso...")
+def _cubo(firma: tuple, dia: str = "") -> pd.DataFrame:  # dia: llave del caché (cambia cada día con BigQuery)
+    from utils import iq_vivo
+    p = DATA_DIR / "recursos_cubo.csv"
+    df = iq_vivo.combinar_tipos("recursos_cubo", pd.read_csv(p) if p.exists() else pd.DataFrame())
+    if df.empty:
+        return df
     for c in ["prog", "periodo", "tipo", "grado", "region", "area", "rol"]:
         df[c] = df[c].astype("category")
     df["mes_label"] = pd.Categorical(df["mes"].map(MES_LABEL), categories=MES_ORDEN, ordered=True)
@@ -66,15 +81,21 @@ def load_cubo() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=3600)
+def _csv(ruta: str, firma: tuple) -> pd.DataFrame:
+    p = Path(ruta)
+    return pd.read_csv(p) if p.exists() else pd.DataFrame()
+
+
 def load_unicos() -> pd.DataFrame:
+    from utils import iq_vivo
     p = DATA_DIR / "recursos_usuarios_unicos.csv"
-    return pd.read_csv(p) if p.exists() else pd.DataFrame()
+    return iq_vivo.combinar_tipos(p.name, _csv(str(p), _firma(p)).copy())
 
 
-@st.cache_data(ttl=3600)
 def load_conciliacion() -> pd.DataFrame:
+    from utils import iq_vivo
     p = DATA_DIR / "recursos_conciliacion.csv"
-    return pd.read_csv(p) if p.exists() else pd.DataFrame()
+    return iq_vivo.combinar_tipos(p.name, _csv(str(p), _firma(p)).copy())
 
 
 def tipos_en_orden(valores) -> list[str]:

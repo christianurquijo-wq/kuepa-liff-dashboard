@@ -43,6 +43,21 @@ queries/
   secrets.toml                # Credenciales reales -- NUNCA se sube a git
 ```
 
+## IQ en vivo desde BigQuery (dic-2026) -- leer primero
+
+Desde dic-2026 las páginas de IQ consultan BigQuery directo (`utils/iq_vivo.py`, consultas en `queries/iq/vivo/`) y
+se refrescan **una vez al día** (la primera visita del día tarda más; el botón «Actualizar datos» fuerza la consulta).
+- **IQ_usuarios / IQ_lecciones:** en vivo completos; el Sheet queda solo como respaldo si BigQuery falla.
+- **Horas de uso:** en vivo desde el 1 de enero del año que el CSV no tiene completo; años anteriores, del CSV.
+- **Tipos de recurso:** en vivo el periodo académico más reciente del CSV y los siguientes; anteriores, del CSV.
+- **Facturado mensual** sigue siendo manual (`data/iq/facturado/facturado_mensual.csv`).
+- Secrets: `[iq] bq_proyecto`, `vivo = true`, `max_gb_por_consulta`, y opcional `[gcp_service_account_iq]`.
+- `python scripts/iq_vivo_chequeo.py` revisa permisos y GB por consulta (sin costo); `--comparar` cuadra BigQuery
+  contra los CSV; `--congelar` guarda en los CSV lo que hoy sale en vivo (al cerrar un año o periodo).
+- Las consultas originales (copias textuales) y sus observaciones están en `queries/iq/README.md`.
+
+Las secciones de abajo describen el proceso manual anterior, que sigue sirviendo de respaldo.
+
 ## IQ -- cómo actualizar los datos
 
 La pestaña IQ (`pages/2_IQ.py`) no se conecta directo a BigQuery: lee 2 hojas de

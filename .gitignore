@@ -7,6 +7,8 @@ env/
 .streamlit/secrets.toml
 service-account*.json
 credentials*.json
+# dic-2026: llaves con nombre en español (credenciales-kuepa.json)
+credenciales*.json
 *-key.json
 
 # Cache / compilados de Python
