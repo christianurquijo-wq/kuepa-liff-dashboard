@@ -208,9 +208,9 @@ def ventanas_uso(viejo: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([v, nuevas], ignore_index=True)
 
 
-def uso_desde_bigquery(desde: dt.date) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
-    """(13 salidas como los CSV, base preparada) para los años desde `desde`."""
-    b = preparar_uso(consultar("usage_base", desde))
+def uso_desde_bigquery(desde: dt.date, crudo: pd.DataFrame | None = None) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
+    """(13 salidas como los CSV, base preparada) para los años desde `desde`. `crudo`: resultado ya consultado."""
+    b = preparar_uso(consultar("usage_base", desde) if crudo is None else crudo)
     return salidas_uso(b), b
 
 
@@ -249,11 +249,12 @@ def _como_texto(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def tipos_desde_bigquery(desde: dt.date) -> dict[str, pd.DataFrame]:
+def tipos_desde_bigquery(desde: dt.date, crudos: dict[str, pd.DataFrame] | None = None) -> dict[str, pd.DataFrame]:
     bt = _build_tipos()
     partes = []
     for prog in ("IQP", "IQS"):
-        df = _como_texto(consultar(f"tipos_recurso_{prog.lower()}", desde))
+        nombre = f"tipos_recurso_{prog.lower()}"
+        df = _como_texto(consultar(nombre, desde) if crudos is None else crudos[nombre])
         df["prog_archivo"] = prog
         partes.append(df)
     a = bt.preparar(pd.concat(partes, ignore_index=True))
@@ -295,16 +296,18 @@ def _cacheada(fn):
     return st.cache_data(ttl=26 * 3600, show_spinner="Consultando IQ en BigQuery (una vez al día)…")(fn)
 
 
-def _tabla(nombre: str, dia: str) -> pd.DataFrame:  # dia: solo llave del caché
-    return consultar(nombre)
+def _tabla(nombre: str, dia: str, desde: str = "") -> pd.DataFrame:  # dia: solo llave del caché
+    """Resultado crudo de una consulta (una vez al día). También lo usan las descargas en CSV."""
+    return consultar(nombre, dt.date.fromisoformat(desde) if desde else None)
 
 
 def _uso(desde: str, dia: str) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
-    return uso_desde_bigquery(dt.date.fromisoformat(desde))
+    return uso_desde_bigquery(dt.date.fromisoformat(desde), _f("tabla")("usage_base", dia, desde))
 
 
 def _tipos(desde: str, dia: str) -> dict[str, pd.DataFrame]:
-    return tipos_desde_bigquery(dt.date.fromisoformat(desde))
+    crudos = {n: _f("tabla")(n, dia, desde) for n in ("tipos_recurso_iqp", "tipos_recurso_iqs")}
+    return tipos_desde_bigquery(dt.date.fromisoformat(desde), crudos)
 
 
 _CACHE = {}
@@ -321,7 +324,7 @@ def tabla_iq(prefijo: str) -> pd.DataFrame | None:
     if not activo() or not _puede_intentar():
         return None
     try:
-        return _f("tabla")(prefijo, llave_dia()).copy()
+        return _f("tabla")(prefijo, llave_dia(), "").copy()
     except Exception as e:  # noqa: BLE001
         _avisar(e, f"IQ_{prefijo}")
         return None
@@ -364,3 +367,63 @@ def limpiar_cache() -> None:
     st = _st()
     for k in ("_iq_vivo_fallo", "_iq_vivo_avisado"):
         st.session_state.pop(k, None)
+
+
+# ------------------------------------------------------------------ descargas en CSV (barra lateral de IQ)
+CRUDAS = [("usuarios", None), ("lecciones", None), ("usage_base", "uso"), ("tipos_recurso_iqp", "tipos"),
+          ("tipos_recurso_iqs", "tipos")]
+
+
+def _zip(tablas: dict[str, pd.DataFrame]) -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for nombre, df in tablas.items():
+            z.writestr(f"{nombre}.csv", df.to_csv(index=False).encode("utf-8-sig"))  # utf-8-sig: tildes en Excel
+    return buf.getvalue()
+
+
+def tablas_crudas() -> dict[str, pd.DataFrame]:
+    """Resultado de cada consulta de queries/iq/vivo/ tal como sale de BigQuery (del caché del día)."""
+    desdes = {None: "", "uso": desde_uso().isoformat(), "tipos": desde_tipos().isoformat()}
+    return {n: _f("tabla")(n, llave_dia(), desdes[d]) for n, d in CRUDAS}
+
+
+def tablas_agregadas() -> dict[str, pd.DataFrame]:
+    """Las tablas que usa el dashboard (CSV del repo + lo que sale en vivo), sin IDs de usuario."""
+    from utils import iq_tipos_recurso, iq_usage_hours
+    t = {n: iq_usage_hours._leer_csv(f"{n}.csv") for n in SALIDAS_USO + ["cobertura_ventanas"]}
+    cubo = iq_tipos_recurso.load_cubo()
+    cubo = cubo.drop(columns=["mes_label"], errors="ignore")
+    t["recursos_cubo"] = cubo.astype({c: str for c in cubo.columns if str(cubo[c].dtype) == "category"})
+    t["recursos_usuarios_unicos"] = iq_tipos_recurso.load_unicos()
+    t["recursos_conciliacion"] = iq_tipos_recurso.load_conciliacion()
+    return t
+
+
+def panel_descargas() -> None:
+    """Expander en la barra lateral de las páginas de IQ: ZIP con los CSV crudos y ZIP con los agregados."""
+    st = _st()
+    with st.sidebar.expander("⬇️ Descargar datos de IQ (CSV)"):
+        st.caption(f"Datos del día {hoy_bogota():%d/%m/%Y}. Salen del caché: no vuelven a consultar BigQuery.")
+        if st.button("Preparar archivos", key="iq_desc_preparar", width="stretch"):
+            try:
+                st.session_state["_iq_zip_agregados"] = _zip(tablas_agregadas())
+                st.session_state["_iq_zip_crudos"] = _zip(tablas_crudas()) if activo() else None
+            except Exception as e:  # noqa: BLE001
+                st.error(f"No se pudieron preparar los archivos ({type(e).__name__}: {str(e)[:200]}).")
+        dia = hoy_bogota().strftime("%Y%m%d")
+        if st.session_state.get("_iq_zip_agregados"):
+            st.download_button("Tablas agregadas (.zip)", st.session_state["_iq_zip_agregados"],
+                               file_name=f"iq_agregados_{dia}.zip", mime="application/zip", width="stretch",
+                               help="Totales y detalle por mes/trimestre/semestre/año, cobertura, cubo de tipos de "
+                                    "recurso, usuarios únicos y conciliación. Sin IDs de usuario.")
+        if st.session_state.get("_iq_zip_crudos"):
+            st.download_button("Resultado crudo de las consultas (.zip)", st.session_state["_iq_zip_crudos"],
+                               file_name=f"iq_crudo_{dia}.zip", mime="application/zip", width="stretch",
+                               help="usuarios, lecciones, usage_base (usuario × mes) y tipos de recurso IQP/IQS tal "
+                                    "como salen de BigQuery. Traen IDs de usuario (sin nombres ni correos): "
+                                    "manéjalos como información interna.")
+        elif "_iq_zip_agregados" in st.session_state and not activo():
+            st.caption("El crudo solo está disponible con BigQuery en vivo ([iq] vivo = true).")

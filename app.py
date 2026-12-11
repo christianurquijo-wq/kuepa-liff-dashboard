@@ -118,4 +118,8 @@ from utils.menu import decorar_menu  # noqa: E402
 
 decorar_menu()
 pg = st.navigation(PROYECTOS, expanded=True)
+# dic-2026: en las páginas de IQ, descarga en CSV de lo que sale de BigQuery (crudo y agregado). Ver utils/iq_vivo.py.
+if pg.url_path in {p.url_path for p in PROYECTOS["📶 IQ"]}:
+    from utils.iq_vivo import panel_descargas  # noqa: E402
+    panel_descargas()
 pg.run()
